@@ -438,7 +438,7 @@ class CourseDailyMetricsLoader(object):
         cdm.clean_fields()
         return (cdm, created,)
 
-    def load(self, date_for=None, ed_next=False, force_update=False, **_kwargs):
+    def load(self, date_for=None, ed_next=False, force_update=False, update_activity=True, **_kwargs):
         """
         TODO: clean up how we do this. We want to be able to call the loader
         with an existing data set (not having to call the extractor) but we
@@ -464,6 +464,7 @@ class CourseDailyMetricsLoader(object):
             # record not found, move on to creating
             pass
 
-        update_learners_activity_for_date(date_for=date_for, site=self.site)
+        if update_activity:
+            update_learners_activity_for_date(date_for=date_for, site=self.site)
         data = self.get_data(date_for=date_for)
         return self.save_metrics(date_for=date_for, data=data)
