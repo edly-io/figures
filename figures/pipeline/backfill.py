@@ -16,13 +16,14 @@ from datetime import timezone
 from figures.compat import CourseNotFound
 from figures.course import Course
 from figures.helpers import as_date
-from figures.models import EnrollmentData
+from figures.models import CourseDailyMetrics, EnrollmentData
 from figures.sites import (
     get_course_enrollments_for_site,
     get_course_keys_for_current_site,
     get_student_modules_for_site
 )
-from figures.pipeline.course_daily_metrics import CourseDailyMetricsLoader
+from figures.pipeline.course_daily_metrics import CourseDailyMetricsLoader, update_learners_activity_for_date
+from figures.pipeline.helpers import pipeline_date_for_rule
 from figures.pipeline.site_daily_metrics import SiteDailyMetricsLoader
 from figures.pipeline.site_monthly_metrics import fill_month
 
@@ -218,12 +219,20 @@ def backfill_daily_metrics_for_site_and_date(site,
     logger.info('START: backfill {} courses, date_for: {}\n'.format(
         course_id_count, date_for_str))
 
+    # EDLYCUSTOM: learner activity depends only on site and date, so update it once per site.
+    if course_ids:
+        pipeline_date = pipeline_date_for_rule(date_for)
+        if force_update or CourseDailyMetrics.objects.filter(
+                course_id__in=[str(c) for c in course_ids],
+                date_for=pipeline_date).count() < course_id_count:
+            update_learners_activity_for_date(date_for=pipeline_date, site=site)
+
     for i, course_id in enumerate(course_ids):
         logger.info('[{} of {}] date_for: {}, {}\n'.format(
             i+1, course_id_count, date_for_str, str(course_id)))
 
         cdm_obj, _created = CourseDailyMetricsLoader(
-            str(course_id)).load(date_for=date_for, force_update=force_update)
+            str(course_id)).load(date_for=date_for, force_update=force_update, update_activity=False)
         logger.info('-- wrote CDM id: {}\n'.format(cdm_obj.id))
 
 
