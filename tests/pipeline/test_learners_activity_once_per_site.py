@@ -37,3 +37,29 @@ def test_load_skips_activity_when_disabled():
         assert activity.call_count == 0
         loader.load(date_for=DATE)
         assert activity.call_count == 1
+
+
+def _run_gate(courses, existing_cdm_count, force_update=False):
+    loader = mock.Mock()
+    loader.return_value.load.return_value = (mock.Mock(id=1), True)
+    with mock.patch.object(backfill, 'courses_enrolled_on_or_before', return_value=courses), \
+            mock.patch.object(backfill, 'CourseDailyMetricsLoader', loader), \
+            mock.patch.object(backfill.CourseDailyMetrics, 'objects') as objs, \
+            mock.patch.object(backfill, 'pipeline_date_for_rule', return_value=DATE) as rule, \
+            mock.patch.object(backfill, 'update_learners_activity_for_date') as activity:
+        objs.filter.return_value.count.return_value = existing_cdm_count
+        backfill.backfill_daily_metrics_for_site_and_date(
+            mock.Mock(), DATE, process_sdm=False, force_update=force_update)
+    return activity.call_count, rule.call_count
+
+
+def test_gate_skips_activity_when_all_cdms_exist():
+    assert _run_gate(COURSES, len(COURSES)) == (0, 1)
+
+
+def test_gate_runs_activity_when_a_cdm_is_missing():
+    assert _run_gate(COURSES, len(COURSES) - 1) == (1, 1)
+
+
+def test_gate_skips_activity_and_date_rule_for_site_without_courses():
+    assert _run_gate([], 0, force_update=True) == (0, 0)

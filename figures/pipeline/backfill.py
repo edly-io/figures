@@ -220,11 +220,12 @@ def backfill_daily_metrics_for_site_and_date(site,
         course_id_count, date_for_str))
 
     # EDLYCUSTOM: learner activity depends only on site and date, so update it once per site.
-    pipeline_date = pipeline_date_for_rule(date_for)
-    if course_ids and (force_update or CourseDailyMetrics.objects.filter(
-            course_id__in=[str(c) for c in course_ids],
-            date_for=pipeline_date).count() < course_id_count):
-        update_learners_activity_for_date(date_for=pipeline_date, site=site)
+    if course_ids:
+        pipeline_date = pipeline_date_for_rule(date_for)
+        if force_update or CourseDailyMetrics.objects.filter(
+                course_id__in=[str(c) for c in course_ids],
+                date_for=pipeline_date).count() < course_id_count:
+            update_learners_activity_for_date(date_for=pipeline_date, site=site)
 
     for i, course_id in enumerate(course_ids):
         logger.info('[{} of {}] date_for: {}, {}\n'.format(
