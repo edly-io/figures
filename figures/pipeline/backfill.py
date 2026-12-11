@@ -60,7 +60,7 @@ def backfill_monthly_metrics_for_site(site, overwrite=False, use_raw_sql=False):
     """Backfill specified months' historical site metrics for the specified site
     """
     site_sm = get_student_modules_for_site(site)
-    if not site_sm:
+    if not site_sm.exists():
         return None
 
     first_created = site_sm.order_by('created').first().created

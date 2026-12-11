@@ -29,16 +29,15 @@ def _get_fill_month_raw_sql_for_month(site_ids, month_for):
 def fill_month(site, month_for, student_modules=None, overwrite=False, use_raw=False):
     """Fill a month's site monthly metrics for the specified site
     """
-    if not student_modules:
+    # Compare with None rather than testing the queryset's truth value: `if qs:`
+    # fetches every row, and a site's StudentModule rows run into the millions.
+    if student_modules is None:
         student_modules = get_student_modules_for_site(site)
 
-    if student_modules:
-        month_sm = student_modules.filter(modified__year=month_for.year,
-                                          modified__month=month_for.month).using(read_replica_or_default())
-        mau_count = month_sm.values_list('student_id',
-                                         flat=True).distinct().count()
-    else:
-        mau_count = 0
+    month_sm = student_modules.filter(modified__year=month_for.year,
+                                      modified__month=month_for.month).using(read_replica_or_default())
+    mau_count = month_sm.values_list('student_id',
+                                     flat=True).distinct().count()
 
     obj, created = SiteMonthlyMetrics.add_month(site=site,
                                                 year=month_for.year,
