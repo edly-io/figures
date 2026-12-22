@@ -3,7 +3,7 @@
 """
 
 from __future__ import absolute_import
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from django.db import connection
 from django.db.models import IntegerField
 from dateutil.relativedelta import relativedelta
@@ -31,11 +31,22 @@ def fill_month(site, month_for, student_modules=None, overwrite=False, use_raw=F
     """
     # Compare with None rather than testing the queryset's truth value: `if qs:`
     # fetches every row, and a site's StudentModule rows run into the millions.
+    if not overwrite:
+        # add_month() keeps an existing row as is, so skip the COUNT DISTINCT for it.
+        existing = SiteMonthlyMetrics.objects.using(read_replica_or_default()).filter(
+            site=site, month_for=date(year=month_for.year, month=month_for.month, day=1)).first()
+        if existing is not None:
+            return existing, False
+
     if student_modules is None:
         student_modules = get_student_modules_for_site(site)
 
-    month_sm = student_modules.filter(modified__year=month_for.year,
-                                      modified__month=month_for.month).using(read_replica_or_default())
+    # A half-open range on `modified` can use its index; `modified__month` compiles
+    # to EXTRACT(MONTH ...), which can't.
+    month_start = datetime(year=month_for.year, month=month_for.month, day=1, tzinfo=timezone.utc)
+    month_sm = student_modules.filter(
+        modified__gte=month_start,
+        modified__lt=month_start + relativedelta(months=1)).using(read_replica_or_default())
     mau_count = month_sm.values_list('student_id',
                                      flat=True).distinct().count()
 
