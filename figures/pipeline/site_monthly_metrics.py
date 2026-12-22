@@ -29,8 +29,6 @@ def _get_fill_month_raw_sql_for_month(site_ids, month_for):
 def fill_month(site, month_for, student_modules=None, overwrite=False, use_raw=False):
     """Fill a month's site monthly metrics for the specified site
     """
-    # Compare with None rather than testing the queryset's truth value: `if qs:`
-    # fetches every row, and a site's StudentModule rows run into the millions.
     if not overwrite:
         # add_month() keeps an existing row as is, so skip the COUNT DISTINCT for it.
         existing = SiteMonthlyMetrics.objects.using(read_replica_or_default()).filter(
@@ -38,6 +36,8 @@ def fill_month(site, month_for, student_modules=None, overwrite=False, use_raw=F
         if existing is not None:
             return existing, False
 
+    # Compare with None rather than testing the queryset's truth value: `if qs:`
+    # fetches every row, and a site's StudentModule rows run into the millions.
     if student_modules is None:
         student_modules = get_student_modules_for_site(site)
 
