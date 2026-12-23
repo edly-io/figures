@@ -32,10 +32,11 @@ def backfill_monthly_metrics_for_site(site, overwrite=False):
     """Backfill all historical site metrics for the specified site
     """
     site_sm = get_student_modules_for_site(site)
-    if not site_sm:
+    first_sm = site_sm.order_by('created').first()
+    if first_sm is None:
         return None
 
-    first_created = site_sm.order_by('created').first().created
+    first_created = first_sm.created
 
     start_month = datetime(year=first_created.year,
                            month=first_created.month,
