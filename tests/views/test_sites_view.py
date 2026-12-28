@@ -5,6 +5,7 @@
 from __future__ import absolute_import
 import pytest
 
+from django.contrib.auth import get_user_model
 from django.contrib.sites.models import Site
 import django.contrib.sites.shortcuts
 
@@ -85,3 +86,21 @@ class TestSiteViewSet(BaseViewTest):
         view = self.view_class.as_view({'get': 'list'})
         response = view(request)
         assert response.status_code == 403
+
+    def _as_tenant_insights_admin(self, monkeypatch, actions, **kwargs):
+        monkeypatch.setattr('figures.sites.is_multisite', lambda: True)
+        monkeypatch.setattr('figures.permissions.has_insights_access', lambda request: True)
+        monkeypatch.setattr('figures.sites.get_requested_site', lambda request: self.sites[1])
+        request = APIRequestFactory().get(self.request_path)
+        request.user = get_user_model().objects.get(username='regular_user')
+        return self.view_class.as_view(actions)(request, **kwargs)
+
+    def test_tenant_insights_admin_sees_only_current_site(self, monkeypatch):
+        response = self._as_tenant_insights_admin(monkeypatch, {'get': 'list'})
+        assert response.status_code == 200
+        assert response.data['count'] == 1
+        assert response.data['results'][0]['id'] == self.sites[1].id
+
+    def test_tenant_insights_admin_cannot_retrieve_other_site(self, monkeypatch):
+        response = self._as_tenant_insights_admin(monkeypatch, {'get': 'retrieve'}, pk=self.sites[2].id)
+        assert response.status_code == 404

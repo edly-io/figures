@@ -120,4 +120,9 @@ class CanAccessEdlyInsights(BasePermission):
             tenant__tenant_config__external_key=tenant_key,
             groups__name__in=[settings.EDLY_INSIGHTS_GROUP, settings.EDLY_PANEL_ADMIN_USERS_GROUP]
         ).exists()
-        return is_edly_access_user and TenantAwareAuthBackend().user_can_authenticate_on_tenant(request.user) 
+        # EDLYCUSTOM: sub_org may name a sibling tenant, so the host tenant must be authorised too.
+        return (
+            is_edly_access_user
+            and IsSiteAdminUser().has_permission(request, view)
+            and TenantAwareAuthBackend().user_can_authenticate_on_tenant(request.user)
+        )

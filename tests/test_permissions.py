@@ -3,6 +3,7 @@
 
 from __future__ import absolute_import
 import pytest
+from unittest.mock import MagicMock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -212,3 +213,32 @@ class TestSiteAdminPermissionsForMultisiteMode(object):
         request.user.is_active = False
         permission = figures.permissions.IsStaffUserOnDefaultSite().has_permission(request, None)
         assert permission == False, 'username: "{username}"'.format(username=username)
+
+
+@pytest.mark.parametrize('host_groups, allow', [
+    ([], False),
+    (['Edly Panel Users'], True),
+    (['Edly Panel Admin Users'], True),
+])
+def test_insights_access_via_sibling_requires_host_role(monkeypatch, settings, host_groups, allow):
+    memberships = {'host': host_groups, 'sib': ['Edly Insights Admin']}
+
+    def fake_filter(**kwargs):
+        keys = kwargs.get('tenant__tenant_config__external_key__in',
+                          [kwargs.get('tenant__tenant_config__external_key')])
+        hits = [key for key in keys if set(memberships.get(key, [])) & set(kwargs['groups__name__in'])]
+        return MagicMock(exists=MagicMock(return_value=bool(hits)),
+                         values_list=MagicMock(return_value=hits))
+
+    settings.EDNX_TENANT_KEY = 'host'
+    monkeypatch.setattr('figures.helpers.is_multisite', lambda: True)
+    monkeypatch.setattr('figures.helpers.get_external_key_for_site', lambda site: 'host')
+    monkeypatch.setattr('figures.helpers.get_current_site', lambda request: None)
+    monkeypatch.setattr('figures.permissions.TenantAwareAuthBackend', MagicMock())
+
+    request = APIRequestFactory().get('/', {'sub_org': 'sib'})
+    request.user = MagicMock(is_authenticated=True, is_active=True, is_staff=False, is_superuser=False)
+    request.user.edly_multisite_user.filter.side_effect = fake_filter
+
+    assert figures.helpers.get_tenant_external_keys(request) == ['sib']
+    assert bool(figures.permissions.CanAccessEdlyInsights().has_permission(request, None)) is allow

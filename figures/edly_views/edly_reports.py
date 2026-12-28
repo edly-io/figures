@@ -428,6 +428,9 @@ class LearnersCSV(APIView):
     Email edly_insights individual learner report
     """
 
+    authentication_classes = (OAuth2Authentication, SessionAuthentication,)
+    permission_classes = [IsAuthenticated, CanAccessEdlyInsights]
+
     @staticmethod
     def _get_learner_analytics(request):
         learner_vs = LearnerDetailsViewSet()

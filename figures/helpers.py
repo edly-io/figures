@@ -1012,12 +1012,26 @@ def get_external_key_for_site(site):
 
 def get_tenant_external_keys(request):
     """
-    Get the external keys for the current tenant from the request.
+    Return the tenant external keys a request may read: the validated ``sub_org`` keys, else the host tenant key.
     """
-    site = get_current_site(request)
-    tenent_keys = request.GET.get('sub_org', '')
-    tenent_keys = [get_external_key_for_site(site)] if not tenent_keys else tenent_keys.split(',')
-    return tenent_keys
+    host_key = get_external_key_for_site(get_current_site(request))
+    requested = [key.strip() for key in request.GET.get('sub_org', '').split(',') if key.strip()]
+    user = getattr(request, 'user', None)
+    if not requested or not (user and user.is_authenticated and user.is_active):
+        return [host_key]
+    if user.is_superuser:
+        return requested
+    # EDLYCUSTOM: only tenants in the host's organization where the user has an Insights/admin role.
+    allowed = set(user.edly_multisite_user.filter(
+        tenant__tenant_config__external_key__in=requested,
+        tenant__edly_organization__tenants__tenant_config__external_key=host_key,
+        groups__name__in=[
+            settings.EDLY_INSIGHTS_GROUP,
+            settings.EDLY_PANEL_ADMIN_USERS_GROUP,
+            settings.EDLY_PANEL_SUPER_ADMIN,
+        ],
+    ).values_list('tenant__tenant_config__external_key', flat=True))
+    return [key for key in requested if key in allowed] or [host_key]
 
 
 def get_edly_course_org():
