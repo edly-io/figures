@@ -215,13 +215,14 @@ class TestSiteAdminPermissionsForMultisiteMode(object):
         assert permission == False, 'username: "{username}"'.format(username=username)
 
 
-@pytest.mark.parametrize('host_groups, allow', [
-    ([], False),
-    (['Edly Panel Users'], True),
-    (['Edly Panel Admin Users'], True),
+@pytest.mark.parametrize('host_groups, sib_group, allow', [
+    ([], 'Edly Insights Admin', False),
+    (['Edly Panel Users'], 'Edly Insights Admin', True),
+    (['Edly Panel Admin Users'], 'Edly Insights Admin', True),
+    (['Edly Panel Admin Users'], 'Edly Panel Super Admin', True),
 ])
-def test_insights_access_via_sibling_requires_host_role(monkeypatch, settings, host_groups, allow):
-    memberships = {'host': host_groups, 'sib': ['Edly Insights Admin']}
+def test_insights_access_via_sibling_requires_host_role(monkeypatch, settings, host_groups, sib_group, allow):
+    memberships = {'host': host_groups, 'sib': [sib_group]}
 
     def fake_filter(**kwargs):
         keys = kwargs.get('tenant__tenant_config__external_key__in',

@@ -118,7 +118,11 @@ class CanAccessEdlyInsights(BasePermission):
         tenant_key = figures.helpers.get_tenant_external_keys(request)[0]
         is_edly_access_user = request.user.edly_multisite_user.filter(
             tenant__tenant_config__external_key=tenant_key,
-            groups__name__in=[settings.EDLY_INSIGHTS_GROUP, settings.EDLY_PANEL_ADMIN_USERS_GROUP]
+            groups__name__in=[
+                settings.EDLY_INSIGHTS_GROUP,
+                settings.EDLY_PANEL_ADMIN_USERS_GROUP,
+                settings.EDLY_PANEL_SUPER_ADMIN,
+            ]
         ).exists()
         # EDLYCUSTOM: sub_org may name a sibling tenant, so the host tenant must be authorised too.
         return (
