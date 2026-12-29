@@ -252,3 +252,18 @@ class TestGeneralCourseDataViewSet(BaseViewTest):
         # assert response.data['count'] == search_term['expected_result']
         assert len(response.data) == \
             search_term['expected_result']
+
+    def test_sub_org_for_foreign_tenant_returns_nothing(self, monkeypatch):
+        get_courses = mock.MagicMock(return_value=CourseOverview.objects.none())
+        monkeypatch.setattr('figures.helpers.get_external_key_for_site', lambda site: 'host')
+        monkeypatch.setattr('figures.sites.get_courses_for_site', get_courses)
+        monkeypatch.setattr('figures.permissions.IsSiteAdminUser.has_permission', lambda *args: True)
+        request = APIRequestFactory().get(self.request_path, {'sub_org': 'foreign'})
+        request.site = self.site
+        monkeypatch.setattr(get_user_model(), 'edly_multisite_user', mock.MagicMock())
+        force_authenticate(request, user=get_user_model().objects.get(username='regular_user'))
+
+        response = self.view_class.as_view({'get': 'list'})(request)
+
+        assert response.status_code == 200
+        assert get_courses.call_args[0][0] == []

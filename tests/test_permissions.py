@@ -3,6 +3,7 @@
 
 from __future__ import absolute_import
 import pytest
+from unittest.mock import MagicMock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -212,3 +213,50 @@ class TestSiteAdminPermissionsForMultisiteMode(object):
         request.user.is_active = False
         permission = figures.permissions.IsStaffUserOnDefaultSite().has_permission(request, None)
         assert permission == False, 'username: "{username}"'.format(username=username)
+
+
+def make_insights_request(monkeypatch, memberships, sub_org, is_superuser=False):
+    def fake_filter(**kwargs):
+        keys = kwargs['tenant__tenant_config__external_key__in']
+        hits = [key for key in keys if set(memberships.get(key, [])) & set(kwargs['groups__name__in'])]
+        return MagicMock(values_list=MagicMock(return_value=hits))
+
+    monkeypatch.setattr('figures.helpers.get_external_key_for_site', lambda site: 'host')
+    monkeypatch.setattr('figures.helpers.get_current_site', lambda request: None)
+    monkeypatch.setattr('figures.permissions.TenantAwareAuthBackend', MagicMock())
+
+    request = APIRequestFactory().get('/', {'sub_org': sub_org})
+    request.user = MagicMock(is_authenticated=True, is_active=True, is_staff=False, is_superuser=is_superuser)
+    request.user.edly_multisite_user.filter.side_effect = fake_filter
+    return request
+
+
+def has_insights_report_access(request):
+    return bool(figures.permissions.CanAccessEdlyInsights().has_permission(request, None))
+
+
+@pytest.mark.parametrize('host_groups, sib_group, allow', [
+    ([], 'Edly Insights Admin', False),
+    (['Edly Panel Users'], 'Edly Insights Admin', False),
+    (['Edly Panel Admin Users'], 'Edly Insights Admin', True),
+    (['Edly Panel Super Admin'], 'Edly Insights Admin', True),
+    (['Edly Insights Admin'], 'Edly Panel Super Admin', True),
+])
+def test_insights_access_via_sibling_requires_host_role(monkeypatch, host_groups, sib_group, allow):
+    request = make_insights_request(monkeypatch, {'host': host_groups, 'sib': [sib_group]}, 'sib')
+
+    assert figures.helpers.get_tenant_external_keys(request) == ['sib']
+    assert has_insights_report_access(request) is allow
+
+
+def test_insights_access_superuser_without_groups(monkeypatch):
+    request = make_insights_request(monkeypatch, {}, 'sib', is_superuser=True)
+
+    assert has_insights_report_access(request) is True
+
+
+def test_insights_access_unknown_sub_org_permits_host_admin_with_empty_keys(monkeypatch):
+    request = make_insights_request(monkeypatch, {'host': ['Edly Panel Admin Users']}, 'other')
+
+    assert has_insights_report_access(request) is True
+    assert figures.helpers.get_tenant_external_keys(request) == []

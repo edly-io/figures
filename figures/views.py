@@ -1282,7 +1282,7 @@ class SiteMauMetricsViewSet(CommonAuthMixin, viewsets.ReadOnlyModelViewSet):
 class SiteViewSet(StaffUserOnDefaultSiteAuthMixin, viewsets.ReadOnlyModelViewSet):
     """Provides API access to the django.contrib.sites.models.Site model
 
-    Access is restricted to global (Django instance) staff
+    Global staff on the default site see all sites; tenant Insights/Panel admins see only the current site.
     """
     model = Site
     pagination_class = FiguresLimitOffsetPagination
@@ -1291,4 +1291,7 @@ class SiteViewSet(StaffUserOnDefaultSiteAuthMixin, viewsets.ReadOnlyModelViewSet
     filterset_class = SiteFilterSet
 
     def get_queryset(self):
-        return figures.sites.get_sites()
+        if figures.permissions.is_staff_user_on_default_site(self.request):
+            return figures.sites.get_sites()
+        # EDLYCUSTOM: tenant Insights/Panel admins only see their own site.
+        return Site.objects.filter(id=figures.sites.get_requested_site(self.request).id)

@@ -10,7 +10,8 @@ from rest_framework.test import (
 )
 
 import figures
-from figures.edly_views.edly_reports import LearnersCSV
+import figures.permissions
+from figures.edly_views.edly_reports import InsightLearnersCSV, LearnersCSV
 from tests.views.base import BaseViewTest
 from tests.factories import UserFactory
 from tests.helpers import organizations_support_sites
@@ -88,6 +89,7 @@ class TestLearnerDetailCSVView(BaseViewTest):
         'delay',
         MagicMock(return_value=True)
     )
+    @patch.object(figures.permissions.CanAccessEdlyInsights, 'has_permission', MagicMock(return_value=True))
     def test_get_valid_learner(self):
         request = self.request_path + '?username={}'.format(self.users[0].username)
         request = APIRequestFactory().get(request)
@@ -115,6 +117,7 @@ class TestLearnerDetailCSVView(BaseViewTest):
             'email_from_address': 'test@example.com',
         })))
     )
+    @patch.object(figures.permissions.CanAccessEdlyInsights, 'has_permission', MagicMock(return_value=True))
     def test_get_invalid_learner(self):
         request = self.request_path + '?username=anyone'
         request = APIRequestFactory().get(request)
@@ -126,6 +129,7 @@ class TestLearnerDetailCSVView(BaseViewTest):
         assert response.status_code == 400
         assert response.data['message'] == 'No Learner Found with this username'
 
+    @patch.object(figures.permissions.CanAccessEdlyInsights, 'has_permission', MagicMock(return_value=True))
     def test_get_without_learner(self):
         request = self.request_path
         request = APIRequestFactory().get(request)
@@ -136,3 +140,30 @@ class TestLearnerDetailCSVView(BaseViewTest):
 
         assert response.status_code == 400
         assert response.data['message'] == 'Username missing'
+
+    @patch.object(LearnersCSV._prepare_learner_data, 'delay')
+    def test_anonymous_is_rejected(self, delay):
+        request = APIRequestFactory().get(self.request_path + '?username={}'.format(self.users[0].username))
+        request.site = self.site
+        response = self.view_class.as_view()(request)
+
+        assert response.status_code in (401, 403)
+        delay.assert_not_called()
+
+    @patch.object(figures.helpers, 'get_tenant_external_keys', MagicMock(return_value=['no-such-tenant']))
+    @patch.object(LearnersCSV._prepare_learner_data, 'delay')
+    def test_non_insights_user_is_rejected(self, delay, monkeypatch):
+        memberships = MagicMock()
+        memberships.filter.return_value.exists.return_value = False
+        monkeypatch.setattr(type(self.users[0]), 'edly_multisite_user', memberships)
+        request = APIRequestFactory().get(self.request_path + '?username={}'.format(self.users[1].username))
+        request.site = self.site
+        force_authenticate(request, self.users[0])
+        response = self.view_class.as_view()(request)
+
+        assert response.status_code == 403
+        delay.assert_not_called()
+
+    def test_permission_classes_match_siblings(self):
+        assert LearnersCSV.permission_classes == InsightLearnersCSV.permission_classes
+        assert LearnersCSV.authentication_classes == InsightLearnersCSV.authentication_classes

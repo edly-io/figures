@@ -4,6 +4,11 @@ import datetime
 from datetime import timezone
 
 import pytest
+from unittest.mock import MagicMock
+
+from django.conf import settings
+from django.contrib.auth.models import AnonymousUser
+from rest_framework.test import APIRequestFactory
 
 from dateutil.parser import parse as dateutil_parse
 from dateutil.relativedelta import relativedelta
@@ -21,6 +26,7 @@ from figures.helpers import (
     prev_day,
     previous_months_iterator,
     first_last_days_for_month,
+    get_tenant_external_keys,
     import_from_path,
     utc_yesterday,
     )
@@ -258,3 +264,56 @@ def test_utc_yesterday():
     """
     expected = datetime.datetime.utcnow().date() - datetime.timedelta(days=1)
     assert utc_yesterday() == expected
+
+
+class TestGetTenantExternalKeys(object):
+
+    @pytest.fixture(autouse=True)
+    def setup(self, monkeypatch):
+        monkeypatch.setattr('figures.helpers.get_external_key_for_site', lambda site: 'host')
+        monkeypatch.setattr('figures.helpers.get_current_site', lambda request: None)
+
+    def get_keys(self, sub_org, allowed=(), user=None, **user_attrs):
+        if user is None:
+            user = MagicMock(is_authenticated=True, is_active=True, is_superuser=False)
+            user.configure_mock(**user_attrs)
+            user.edly_multisite_user.filter.return_value.values_list.return_value = list(allowed)
+        request = APIRequestFactory().get('/', {} if sub_org is None else {'sub_org': sub_org})
+        request.user = user
+        return get_tenant_external_keys(request)
+
+    def test_no_sub_org_returns_host(self):
+        assert self.get_keys(None) == ['host']
+
+    def test_anonymous_with_sub_org_gets_nothing(self):
+        assert self.get_keys('other', user=AnonymousUser()) == []
+
+    def test_inactive_user_with_sub_org_gets_nothing(self):
+        assert self.get_keys('other', is_active=False, is_superuser=True) == []
+
+    def test_allowed_keys_keep_requested_order_and_filter_by_host_org_and_role(self):
+        user = MagicMock(is_authenticated=True, is_active=True, is_superuser=False)
+        query = user.edly_multisite_user.filter
+        query.return_value.values_list.return_value = ['host', 'sib']
+
+        assert self.get_keys('sib,other,host', user=user) == ['sib', 'host']
+        query.assert_called_once_with(
+            tenant__tenant_config__external_key__in=['sib', 'other', 'host'],
+            tenant__edly_organization__tenants__tenant_config__external_key='host',
+            tenant__is_active=True,
+            is_blocked=False,
+            groups__name__in=[
+                settings.EDLY_INSIGHTS_GROUP,
+                settings.EDLY_PANEL_ADMIN_USERS_GROUP,
+                settings.EDLY_PANEL_SUPER_ADMIN,
+            ],
+        )
+
+    def test_nothing_allowed_returns_empty(self):
+        assert self.get_keys('other') == []
+
+    def test_superuser_keeps_requested(self):
+        assert self.get_keys('other,sib', is_superuser=True) == ['other', 'sib']
+
+    def test_blank_entries_ignored(self):
+        assert self.get_keys(',') == ['host']
