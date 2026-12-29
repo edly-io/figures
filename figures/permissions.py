@@ -115,18 +115,9 @@ class CanAccessEdlyInsights(BasePermission):
     """
 
     def has_permission(self, request, view):
-        tenant_key = figures.helpers.get_tenant_external_keys(request)[0]
-        is_edly_access_user = request.user.edly_multisite_user.filter(
-            tenant__tenant_config__external_key=tenant_key,
-            groups__name__in=[
-                settings.EDLY_INSIGHTS_GROUP,
-                settings.EDLY_PANEL_ADMIN_USERS_GROUP,
-                settings.EDLY_PANEL_SUPER_ADMIN,
-            ]
-        ).exists()
-        # EDLYCUSTOM: sub_org may name a sibling tenant, so the host tenant must be authorised too.
+        host_key = figures.helpers.get_host_tenant_key(request)
+        # EDLYCUSTOM: report views read host data, so require an Insights role on the host; sub_org is checked in helpers.
         return (
-            is_edly_access_user
-            and IsSiteAdminUser().has_permission(request, view)
+            bool(figures.helpers.get_insights_tenant_keys(request.user, host_key, [host_key]))
             and TenantAwareAuthBackend().user_can_authenticate_on_tenant(request.user)
         )

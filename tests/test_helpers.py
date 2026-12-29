@@ -285,11 +285,11 @@ class TestGetTenantExternalKeys(object):
     def test_no_sub_org_returns_host(self):
         assert self.get_keys(None) == ['host']
 
-    def test_anonymous_ignores_sub_org(self):
-        assert self.get_keys('other', user=AnonymousUser()) == ['host']
+    def test_anonymous_with_sub_org_gets_nothing(self):
+        assert self.get_keys('other', user=AnonymousUser()) == []
 
-    def test_inactive_user_ignores_sub_org(self):
-        assert self.get_keys('other', is_active=False, is_superuser=True) == ['host']
+    def test_inactive_user_with_sub_org_gets_nothing(self):
+        assert self.get_keys('other', is_active=False, is_superuser=True) == []
 
     def test_allowed_keys_keep_requested_order_and_filter_by_host_org_and_role(self):
         user = MagicMock(is_authenticated=True, is_active=True, is_superuser=False)
@@ -300,6 +300,8 @@ class TestGetTenantExternalKeys(object):
         query.assert_called_once_with(
             tenant__tenant_config__external_key__in=['sib', 'other', 'host'],
             tenant__edly_organization__tenants__tenant_config__external_key='host',
+            tenant__is_active=True,
+            is_blocked=False,
             groups__name__in=[
                 settings.EDLY_INSIGHTS_GROUP,
                 settings.EDLY_PANEL_ADMIN_USERS_GROUP,
@@ -307,8 +309,8 @@ class TestGetTenantExternalKeys(object):
             ],
         )
 
-    def test_nothing_allowed_falls_back_to_host(self):
-        assert self.get_keys('other') == ['host']
+    def test_nothing_allowed_returns_empty(self):
+        assert self.get_keys('other') == []
 
     def test_superuser_keeps_requested(self):
         assert self.get_keys('other,sib', is_superuser=True) == ['other', 'sib']

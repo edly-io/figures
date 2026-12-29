@@ -1010,28 +1010,40 @@ def get_external_key_for_site(site):
     _, external_key = TenantConfig.get_configs_for_domain(site.domain, LMS_CONFIG_COLUMN)
     return external_key if external_key else site.domain.split('.')[0]
 
-def get_tenant_external_keys(request):
-    """
-    Return the tenant external keys a request may read: the validated ``sub_org`` keys, else the host tenant key.
-    """
-    host_key = get_external_key_for_site(get_current_site(request))
-    requested = [key.strip() for key in request.GET.get('sub_org', '').split(',') if key.strip()]
-    user = getattr(request, 'user', None)
-    if not requested or not (user and user.is_authenticated and user.is_active):
-        return [host_key]
+def get_host_tenant_key(request):
+    """Return the tenant external key of the site serving this request."""
+    return get_external_key_for_site(get_current_site(request))
+
+
+def get_insights_tenant_keys(user, host_key, keys):
+    """Return, in order, the keys of tenants in the host's organization where the user holds an Insights role."""
+    if not (user and user.is_authenticated and user.is_active):
+        return []
     if user.is_superuser:
-        return requested
-    # EDLYCUSTOM: only tenants in the host's organization where the user has an Insights/admin role.
+        return list(keys)
     allowed = set(user.edly_multisite_user.filter(
-        tenant__tenant_config__external_key__in=requested,
+        tenant__tenant_config__external_key__in=keys,
         tenant__edly_organization__tenants__tenant_config__external_key=host_key,
+        tenant__is_active=True,
+        is_blocked=False,
         groups__name__in=[
             settings.EDLY_INSIGHTS_GROUP,
             settings.EDLY_PANEL_ADMIN_USERS_GROUP,
             settings.EDLY_PANEL_SUPER_ADMIN,
         ],
     ).values_list('tenant__tenant_config__external_key', flat=True))
-    return [key for key in requested if key in allowed] or [host_key]
+    return [key for key in keys if key in allowed]
+
+
+def get_tenant_external_keys(request):
+    """
+    Return the tenant keys a request may read: the host key, or the requested ``sub_org`` keys the user may read.
+    """
+    host_key = get_host_tenant_key(request)
+    requested = [key.strip() for key in request.GET.get('sub_org', '').split(',') if key.strip()]
+    if not requested:
+        return [host_key]
+    return get_insights_tenant_keys(getattr(request, 'user', None), host_key, requested)
 
 
 def get_edly_course_org():

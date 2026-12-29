@@ -253,7 +253,7 @@ class TestGeneralCourseDataViewSet(BaseViewTest):
         assert len(response.data) == \
             search_term['expected_result']
 
-    def test_sub_org_for_foreign_tenant_falls_back_to_host(self, monkeypatch):
+    def test_sub_org_for_foreign_tenant_returns_nothing(self, monkeypatch):
         get_courses = mock.MagicMock(return_value=CourseOverview.objects.none())
         monkeypatch.setattr('figures.helpers.get_external_key_for_site', lambda site: 'host')
         monkeypatch.setattr('figures.sites.get_courses_for_site', get_courses)
@@ -266,4 +266,4 @@ class TestGeneralCourseDataViewSet(BaseViewTest):
         response = self.view_class.as_view({'get': 'list'})(request)
 
         assert response.status_code == 200
-        assert get_courses.call_args[0][0] == ['host']
+        assert get_courses.call_args[0][0] == []
